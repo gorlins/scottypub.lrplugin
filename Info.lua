@@ -4,23 +4,19 @@ return {
 
     LrPluginName = LOC "$$$/PluginInfo/Name=ScottyGee",
 
+    -- These appear under File > Plug-in Extras.
     LrExportMenuItems = {
         {
             title = "Setup SmugMug Collections",
             file = "SetupSmugmugCollections.lua",
         },
-        { 
-            title = "Detect Duplicates", 
-            file = "ReorganizeByTime.lua",
+        {
+            title = "Detect Duplicates",
+            file = "DetectDuplicates.lua",
         },
-        { 
-            title = "Report Photo Meta", 
+        {
+            title = "Report Photo Meta",
             file = "ReportPhotoMetadata.lua",
         },
     },
-
-    --LrLibraryMenuItems = {
-    --    title = "Hello World Custom Dialog",
-    --    file = "LibraryMenuItem.lua",
-    --},
 }
