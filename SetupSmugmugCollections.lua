@@ -1,125 +1,71 @@
-local LrDialogs = import 'LrDialogs'
-local LrLogger = import 'LrLogger'
-local LrErrors = import 'LrErrors'
-local LrApplication = import "LrApplication"
-local myLogger = LrLogger( 'libraryLogger' )
+-- Create one published smart collection per month, grouped by year, in SmugMug.
+-- Safe to run again: existing collections are reused and their rules updated.
+
+local LrApplication = import 'LrApplication'
 local LrTasks = import 'LrTasks'
-local LrFunctionContext = import 'LrFunctionContext'
-myLogger:enable( "print" ) -- or "logfile"
 
-MyHWExportItem = {}
+local Utils = require 'Utils'
 
-function table_print (tt, indent, done)
-  done = done or {}
-  indent = indent or 0
-  if type(tt) == "table" then
-    local sb = {}
-    for key, value in pairs (tt) do
-      table.insert(sb, string.rep (" ", indent)) -- indent it
-      if type (value) == "table" and not done [value] then
-        done [value] = true
-        table.insert(sb, "{\n");
-        table.insert(sb, table_print (value, indent + 2, done))
-        table.insert(sb, string.rep (" ", indent)) -- indent it
-        table.insert(sb, "}\n");
-      elseif "number" == type(key) then
-        table.insert(sb, string.format("\"%s\"\n", tostring(value)))
-      else
-        table.insert(sb, string.format(
-            "%s = \"%s\"\n", tostring (key), tostring(value)))
-       end
-    end
-    return table.concat(sb)
-  else
-    return tt .. "\n"
-  end
+-- Name of the publish service, and of the collection set in it to fill
+local SERVICE_NAME = 'scottgorlin'
+local ARCHIVE_SET_NAME = 'Archive'
+
+local FIRST_YEAR = 2003
+local LAST_YEAR = 2024
+
+-- Rules for one month's smart collection. yearMonth looks like '2024-05'.
+local function monthSearch(yearMonth)
+    return {
+        {
+            criteria = "keywords",
+            operation = "noneOf",
+            value = "PRIVATE",
+        },
+        {
+            criteria = "keywords",
+            operation = "noneOf",
+            value = "PROFESSIONALS",
+        },
+        {
+            -- not rejected
+            criteria = "pick",
+            operation = '!=',
+            value = -1,
+        },
+        {
+            criteria = "captureTime",
+            operation = "in",
+            value = yearMonth .. '-01',
+            value2 = yearMonth .. '-32',
+        },
+        {
+            -- Detect Duplicates puts a color label on the copies to leave out
+            criteria = "labelColor",
+            operation = "==",
+            value = 'none',
+        },
+        combine = "intersect",
+    }
 end
 
-function to_string( tbl )
-    if  "nil"       == type( tbl ) then
-        return tostring(nil)
-    elseif  "table" == type( tbl ) then
-        return table_print(tbl)
-    elseif  "string" == type( tbl ) then
-        return tbl
-    else
-        return tostring(tbl)
-    end
-end
-
-function MyHWExportItem.setup_smugmug_collections()
-    
+local function setupSmugmugCollections()
     local catalog = LrApplication.activeCatalog()
-    local all_services = catalog:getPublishServices(nil)
+    local service = Utils.byName(catalog:getPublishServices(nil))[SERVICE_NAME]
+    local archive = Utils.byName(service:getChildCollectionSets())[ARCHIVE_SET_NAME]
 
-    local names = {}
+    for year = FIRST_YEAR, LAST_YEAR do
+        catalog:withWriteAccessDo('create_smugmug', function()
+            local yearSet = service:createPublishedCollectionSet(tostring(year), archive, true)
 
-    for k, v in pairs(all_services) do
-        names[v:getName()] = v
-    end
-
-    local target_service = names['scottgorlin']
-    local collection_sets = target_service:getChildCollectionSets()
-
-    local set_names = {}
-    for k, v in pairs(collection_sets) do
-        set_names[v:getName()] = v
-    end
-    local archive = set_names['Archive']
-
-    --LrDialogs.message("ExportMenuItem Selected", to_string(archive:getCollectionSetInfoSummary()['collectionSettings']), "helloworld info")
-    
-    local months = {"01", "02", "03", '04', '05', '06', '07', '08', '09', '10', '11', '12'}
-    local years = {'2003', '2004', '2005', '2006', '2007', '2008', '2009', '2010', '2011', '2012', '2013', '2014', '2015', '2016', '2017', '2018', '2019', '2020', '2021', '2022', '2023', '2024'}
-    
-    for yi, year in pairs(years) do
-      
-       catalog:withWriteAccessDo('create_smugmug', function( )
-           year_set = target_service:createPublishedCollectionSet(tostring(year), archive, true)
-           
-           for ki, month in pairs(months) do
-             local my = year .. '-' .. month
-             
-             local searchDesc = {
-                 {
-                     criteria = "keywords",
-                     operation = "noneOf",
-                     value = "PRIVATE",
-                 },
-                 {
-                     criteria = "keywords",
-                     operation = "noneOf",
-                     value = "PROFESSIONALS",
-                 },
-                 {
-                   criteria = "pick",
-                   operation = '!=',
-                   value = -1,
-                 },
-                 {
-                     criteria = "captureTime",
-                     operation = "in",
-                     value = my .. '-01',
-                     value2 = my .. '-32',
-                 },
-                 {
-                     criteria = "labelColor",
-                     operation = "==",
-                     value = 'none',
-                 },
-                 combine = "intersect",
-             }
-             month_collection = target_service:createPublishedSmartCollection(my, searchDesc, year_set, true )
-             month_collection:setSearchDescription(searchDesc)
-             
-             --summary = month_collection:getCollectionInfoSummary()
-             --settings = summary.collectionSettings
-             --LrDialogs.message("ExportMenuItem Selected", to_string(settings), "helloworld info")
-           end
-           
-         end ) 
-      
+            for month = 1, 12 do
+                local yearMonth = string.format('%d-%02d', year, month)
+                local search = monthSearch(yearMonth)
+                local collection = service:createPublishedSmartCollection(yearMonth, search, yearSet, true)
+                -- An existing collection keeps its old rules unless they are set again
+                collection:setSearchDescription(search)
+            end
+        end)
     end
 end
 
-LrTasks.startAsyncTask(MyHWExportItem.setup_smugmug_collections)
+LrTasks.startAsyncTask(setupSmugmugCollections)
